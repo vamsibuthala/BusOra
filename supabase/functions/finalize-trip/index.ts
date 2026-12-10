@@ -61,7 +61,7 @@ function filterGpsPoints(raw: GpsPoint[]): GpsPoint[] {
 
     if (prev.timestamp && curr.timestamp) {
       const dt = (new Date(curr.timestamp).getTime() - new Date(prev.timestamp).getTime()) / 1000;
-      if (dt > 0 && (dist / dt) * 3.6 > 140) {
+      if (dt >= 1 && (dist / dt) * 3.6 > 140) {
         continue; // GPS teleport spike
       }
     }

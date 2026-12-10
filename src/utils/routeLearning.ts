@@ -54,7 +54,7 @@ export function filterGpsPoints(
 
     if (prev.timestamp && curr.timestamp) {
       const dtSec = (new Date(curr.timestamp).getTime() - new Date(prev.timestamp).getTime()) / 1000;
-      if (dtSec > 0 && (dist / dtSec) * 3.6 > maxSpeed) {
+      if (dtSec >= 1 && (dist / dtSec) * 3.6 > maxSpeed) {
         continue;
       }
     }
