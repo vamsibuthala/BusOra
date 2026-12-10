@@ -1,131 +1,162 @@
-# 🚍 BusOra – Smart College Bus Tracking System
+# BUSORA — Smart College Bus Tracking & Automatic Route Learning System
 
-> **Next-Gen Campus Transit & Live GPS Fleet Platform**  
-> Built with **React + Tailwind CSS** (Frontend), **Node.js & Express + Socket.IO** (Backend), and **Supabase (PostgreSQL & Realtime)** (Database).
+**BUSORA – Routes are not configured. Routes are learned.**
 
----
-
-## 🌟 Features Overview
-
-- **👑 Role Hierarchy Management**:
-  1. **Super Admin**: Master privileges to add, edit, and deactivate user accounts for all roles (Admins, Drivers, and Students), assign buses & routes, and monitor fleet KPIs.
-  2. **Driver**: Starts and ends trips, streams real-time satellite GPS coordinates, tests route motion with a built-in drive simulator, and reports incidents (delays, breakdowns, emergency SOS).
-  3. **Student**: Live satellite GPS bus radar, accurate stop ETA countdown, distance calculation, stop checklist, and audio/push approach alerts (< 500m).
-- **🎨 Modern Homepage**: High-conversion landing page with official **BusOra** branding, interactive live route explorer, real-time telemetry simulator, and 1-click demo login buttons.
-- **⚡ Supabase Database Integration**: Production-ready PostgreSQL schema (`supabase_schema.sql`) with tables for users, routes, buses, trips, bus locations, and notifications with foreign keys and indexes.
-- **🗺️ Interactive Leaflet Map**: Smooth bus tracking, customized pins, route polylines, and designated stop highlights.
-- **🌐 Monorepo Structure**: Clean root layout ready for **Git** and **Vercel** deployment.
+BUSORA is a mobile-first, installable Progressive Web App (PWA) for campus fleet management, live GPS bus tracking, and automatic geographic route learning powered by **React + TypeScript + Vite + Tailwind CSS + Leaflet (OpenStreetMap)** on the frontend and **Supabase (PostgreSQL + PostGIS + Auth + RLS + Realtime + Edge Functions)** on the backend.
 
 ---
 
-## 🔐 Role Credentials & Demo Accounts
+## Core Architecture & Features
 
-| Role | Email | Password | Privileges |
-| :--- | :--- | :--- | :--- |
-| **👑 Super Admin** | `admin@busora.com` | `Admin@123` | Full control: Add new user accounts, assign buses/stops, manage routes, fleet view |
-| **🚍 Driver 1** | `driver@busora.com` | `Driver@123` | Assigned to **BUS-01** (Route A). Starts trips, streams GPS, reports route incidents |
-| **🚍 Driver 2** | `driver2@busora.com` | `Driver@123` | Assigned to **BUS-02** (Route B). Starts trips, streams GPS |
-| **🎓 Student 1** | `student@busora.com` | `Student@123` | Assigned to **BUS-01**, boarding at **Market Complex** stop |
-| **🎓 Student 2** | `student2@busora.com` | `Student@123` | Assigned to **BUS-01**, boarding at **Central Railway Station** |
+### 1. Automatic Route Learning Engine
+- **Zero manual route or stop setup**: Drivers simply tap **START TRIP** and **END TRIP**.
+- **GPS Noise Filtering**: Rejects invalid `(0,0)` coordinates, inaccurate readings (`> 75 m`), impossible teleport spikes (`> 140 km/h`), and stationary jitter (`< 12 m`), followed by Ramer-Douglas-Peucker simplification.
+- **Direction-Aware Route Recognition**: Resamples journeys along arc length and computes directional point-to-point deviation (`avgDistM`, `p90DistM`, and start/end proximity) so repeat trips match existing routes while return journeys (`inbound` vs `outbound` vs `loop`) are learned as separate routes.
+- **Multiple Routes per Bus**: Buses can automatically learn morning, evening, and alternate routes over time.
 
-> 💡 **Quick Demo Fill:** On the login screen, click any of the 1-click demo buttons to automatically populate credentials!
+### 2. Three Role-Based Dashboards
+- **Admin Dashboard**:
+  - Add, edit, and delete buses; inspect availability and assign/unassign drivers atomically.
+  - Register driver accounts, manage bus assignments, and activate/deactivate/suspend driver access.
+  - Register students (roll number, department, academic year) and transfer students between buses.
+  - **Automatic Bus Groups**: Assigning a student to a bus automatically groups them under that bus.
+  - Inspect learned routes on an interactive Leaflet map, delete erroneous routes, and audit completed trips.
+- **Driver Dashboard** (Mobile-first):
+  - Displays assigned bus number, registration, GPS accuracy, Screen Wake Lock status, and trip status.
+  - Clear GPS permission pre-prompt dialog before requesting Browser Geolocation.
+  - One-tap **START TRIP** and **END TRIP** with live speed, average speed, max speed, distance, and route breadcrumb.
+  - One-tap delay / departure / emergency alerts for assigned students.
+- **Student Dashboard** (Mobile-first):
+  - Secure **Bus Number + Roll Number** sign-in validated server-side via the `student-auth` Supabase Edge Function (with rate limiting and real Supabase Auth JWT sessions).
+  - Live Leaflet map showing moving bus, learned route polyline, starting point, and destination.
+  - Current speed, remaining distance, **Estimated Arrival Time (ETA)** clearly labeled as an estimate, last GPS update timestamp, stale-connection warning (`> 35s`), and real-time notifications.
 
 ---
 
-## 🚀 Quick Start (Local Development)
+## Technology Stack
 
-### 1. Prerequisites
-- **Node.js**: v18+ (Node v20+ recommended)
-- **npm** or **yarn**
+- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, Lucide Icons, Leaflet.js + OpenStreetMap
+- **Backend & Database**: Supabase PostgreSQL, PostGIS, Supabase Auth, Row Level Security (RLS), Supabase Realtime (Broadcast + Postgres Changes), Supabase Edge Functions (Deno)
+- **Testing**: Vitest
+- **Hosting**: Vercel (Frontend) + Supabase Cloud (Database, Auth, Realtime, Edge Functions)
 
-### 2. Backend Setup
-```bash
-cd server
-npm install
-npm run dev
+---
+
+## Project Structure
+
+```text
+busora/
+├── public/
+│   ├── icons/                # PWA icons (192x192, 512x512, maskable, apple-touch-icon)
+│   ├── logo.png
+│   ├── manifest.json         # Standalone PWA manifest
+│   └── sw.js                 # App-shell service worker
+├── src/
+│   ├── components/           # LeafletMap, GpsPermissionModal, PwaInstallBanner
+│   ├── context/              # AuthContext
+│   ├── dashboards/
+│   │   ├── admin/            # AdminDashboard
+│   │   ├── driver/           # DriverDashboard
+│   │   └── student/          # StudentDashboard
+│   ├── layouts/              # AppShell (mobile bottom nav + desktop header)
+│   ├── pages/                # LandingPage, AuthPage
+│   ├── services/             # supabaseClient, busoraService
+│   ├── styles/               # Tailwind CSS theme
+│   ├── types/                # TypeScript database interfaces
+│   └── utils/                # geo.ts & routeLearning.ts
+├── supabase/
+│   ├── config.toml
+│   ├── functions/
+│   │   ├── admin-manage-user/
+│   │   ├── finalize-trip/
+│   │   └── student-auth/
+│   ├── migrations/           # Schema, PostGIS triggers, RLS & Realtime policies
+│   ├── bootstrap-demo.mjs    # Optional initial user seeding script (service_role)
+│   └── seed.sql
+├── tests/
+│   └── routeLearning.test.ts # Route learning, filtering, and ETA unit tests
+├── docs/
+│   └── SETUP.md
+├── .env.example
+├── index.html
+├── package.json
+├── tailwind.config.ts
+├── tsconfig.json
+├── vercel.json
+└── vite.config.ts
 ```
-*The server will start on `http://localhost:5000`.*
-*(If Supabase environment variables are not yet provided, it seamlessly runs with the fast in-memory store preloaded with the above demo accounts!)*
-
-### 3. Frontend Setup
-In a new terminal window:
-```bash
-cd client
-npm install
-npm run dev
-```
-*Open [http://localhost:5173](http://localhost:5173) in your browser.*
 
 ---
 
-## 🗄️ Setting up Supabase Database
+## Local Installation & Running
 
-1. Sign in or create a free project on [Supabase](https://supabase.com).
-2. Go to **SQL Editor** in your Supabase project dashboard.
-3. Open `supabase_schema.sql` from this repository, copy all contents, and click **Run**.
-4. Go to **Project Settings -> API** in Supabase and copy:
-   - `Project URL` (e.g., `https://xyzcompany.supabase.co`)
-   - `anon public key`
-   - `service_role secret key`
-5. Open `server/.env` and paste your credentials:
-   ```env
-   SUPABASE_URL=https://your-project.supabase.co
-   SUPABASE_ANON_KEY=your-anon-key
-   SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-   ```
-6. (Optional) Run the seed script to populate Supabase:
+1. **Install dependencies**:
    ```bash
-   cd server
-   npm run seed
+   npm install
+   ```
+2. **Configure environment variables**:
+   Copy `.env.example` to `.env`:
+   ```env
+   VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
+   VITE_COLLEGE_NAME=Vemu Institute of Technology
+   ```
+3. **Run unit tests and typecheck**:
+   ```bash
+   npm run typecheck
+   npm test
+   ```
+4. **Start local dev server**:
+   ```bash
+   npm run dev
+   ```
+5. **Build for production**:
+   ```bash
+   npm run build
    ```
 
 ---
 
-## 🐙 Push to Git
+## Supabase Configuration & Migrations
 
-To push this repository to your GitHub account:
-
-```bash
-# 1. Initialize git if not already initialized
-git init
-
-# 2. Add all files
-git add .
-
-# 3. Commit changes
-git commit -m "feat: complete BusOra React + Tailwind, Express, Supabase DB, role hierarchy, and landing page"
-
-# 4. Link your GitHub remote repository
-# Replace <YOUR_GITHUB_REPO_URL> with your actual repository URL
-git remote add origin <YOUR_GITHUB_REPO_URL>
-
-# 5. Push to main branch
-git branch -M main
-git push -u origin main
-```
+1. Link your Supabase project:
+   ```bash
+   npx supabase link --project-ref <your-project-ref>
+   ```
+2. Push PostgreSQL migrations (schema, PostGIS, triggers, RLS policies, Realtime publication):
+   ```bash
+   npx supabase db push
+   ```
+3. Deploy Edge Functions:
+   ```bash
+   npx supabase functions deploy student-auth --no-verify-jwt
+   npx supabase functions deploy admin-manage-user
+   npx supabase functions deploy finalize-trip
+   ```
+   > `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically inside Supabase Edge Functions. Never expose `SUPABASE_SERVICE_ROLE_KEY` in frontend `.env` or Vercel client variables.
 
 ---
 
-## 🔺 Deploy to Vercel
+## Authentication & Security Model
 
-### Deploying the Frontend:
-1. Log in to [Vercel](https://vercel.com) and click **"Add New Project"**.
-2. Import your GitHub repository.
-3. Configure project settings:
-   - **Framework Preset**: `Vite`
-   - **Root Directory**: `client` (or keep root with included `vercel.json`)
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
-4. Set Environment Variables:
-   - `VITE_API_URL` = `https://your-backend-service.onrender.com` (your deployed Express server URL)
-5. Click **Deploy**!
+- **Admins & Drivers**: Sign in via Supabase Auth email/password. RLS restricts drivers strictly to their `assigned_bus_id` and active trips (`idx_trips_one_active_per_bus`).
+- **Students**: Enter **Bus Number** + **Roll Number**. The `student-auth` Edge Function rate-limits failed attempts (8 failures / 15 min), verifies the student belongs to that bus group, and issues a genuine Supabase Auth JWT session. Students can only read their own assigned bus data via RLS and `get_my_bus_overview()`. Logging out clears the session so credentials must be re-entered.
 
-### Deploying the Backend:
-Because the backend uses **Socket.IO** for persistent real-time GPS websockets, deploy `server/` to a persistent Node host such as **Render**, **Railway**, or **Fly.io**:
-- **Build Command**: `npm install`
-- **Start Command**: `npm start`
+---
+
+## Vercel Deployment
+
+- **Framework Preset**: `Vite`
+- **Build Command**: `npm run build`
+- **Output Directory**: `dist`
 - **Environment Variables**:
-  - `PORT`: `5000` (or host provided)
-  - `JWT_SECRET`: your secret key
-  - `CLIENT_ORIGIN`: your Vercel deployment URL (e.g. `https://busora.vercel.app`)
-  - `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY`
+  - `VITE_SUPABASE_URL`
+  - `VITE_SUPABASE_ANON_KEY`
+  - `VITE_COLLEGE_NAME` (optional)
+
+---
+
+## GPS Permissions & Known Browser Limitations
+
+- **HTTPS Required**: The Browser Geolocation API (`navigator.geolocation`) only works on `https://` origins (such as Vercel production URLs) or `localhost`.
+- **Mobile Background GPS Limitation**: A browser-based PWA cannot guarantee continuous background GPS tracking when the user locks their phone screen or switches away from the browser on Android/iOS. BUSORA requests the Screen Wake Lock API during active trips and advises drivers to keep the Driver Dashboard open on screen until tapping **END TRIP**. If true locked-screen background tracking is required in production, wrap the driver tracker in a native Android/Capacitor background location service.

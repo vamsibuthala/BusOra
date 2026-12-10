@@ -1,22 +1,23 @@
 # Dependencies
 node_modules/
-*/node_modules/
 
 # Production build
 dist/
-client/dist/
 
 # Environment files
 .env
 .env.local
-server/.env
-client/.env
+.env.*.local
+
+# Supabase local & secrets
+supabase/.temp/
+supabase/.env
 
 # Logs
 *.log
 npm-debug.log*
 yarn-debug.log*
-yarn-error.log*
+pnpm-debug.log*
 
 # Vercel & IDE
 .vercel/
@@ -24,7 +25,3 @@ yarn-error.log*
 .vscode/
 .DS_Store
 Thumbs.db
-
-# Old archive bundles
-busora (1)/
-busora (1).zip
