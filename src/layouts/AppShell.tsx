@@ -62,7 +62,7 @@ export function AppShell({
                   </span>
                 )}
               </div>
-              <p className="hidden text-[11px] text-slate-300 sm:block">
+              <p className="hidden text-[11px] text-slate-300 lg:block">
                 Smart College Bus Tracking &amp; Automatic Route Learning
               </p>
             </div>

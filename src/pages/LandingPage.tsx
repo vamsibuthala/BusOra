@@ -1,4 +1,5 @@
 import { ArrowRight, Bus, Compass, GraduationCap, MapPin, Navigation, ShieldCheck } from 'lucide-react';
+import { Footer } from '../components/Footer';
 import { PwaInstallBanner } from '../components/PwaInstallBanner';
 import type { UserRole } from '../types/database';
 
@@ -7,10 +8,8 @@ interface LandingPageProps {
 }
 
 export function LandingPage({ onSelectRole }: LandingPageProps) {
-  const collegeName = import.meta.env.VITE_COLLEGE_NAME || 'Campus Transit Network';
-
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800">
       {/* Hero */}
       <section className="relative overflow-hidden bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 text-white">
         <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-sky-500/15 blur-3xl" />
@@ -28,7 +27,6 @@ export function LandingPage({ onSelectRole }: LandingPageProps) {
                 <h1 className="font-display text-xl font-bold tracking-tight sm:text-2xl">
                   BUSORA
                 </h1>
-                <p className="text-xs text-sky-300">{collegeName}</p>
               </div>
             </div>
             <button
@@ -189,6 +187,10 @@ export function LandingPage({ onSelectRole }: LandingPageProps) {
           </button>
         </div>
       </section>
+
+      <div className="mt-auto">
+        <Footer onSelectRole={onSelectRole} />
+      </div>
     </div>
   );
 }
