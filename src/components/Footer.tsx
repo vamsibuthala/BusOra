@@ -1,15 +1,28 @@
-import { Bus, Code2, Github, GraduationCap, Linkedin, Mail, Phone, ShieldCheck } from 'lucide-react';
+import {
+  Bus,
+  FileText,
+  Github,
+  GraduationCap,
+  Info,
+  Linkedin,
+  Lock,
+  Mail,
+  Phone,
+  ShieldCheck,
+} from 'lucide-react';
+import type { InfoSection } from '../pages/InfoPage';
 import type { UserRole } from '../types/database';
 
 interface FooterProps {
   onSelectRole: (role: UserRole) => void;
+  onOpenInfo: (section: InfoSection) => void;
 }
 
 const LINKEDIN_URL =
   'https://www.linkedin.com/in/vamsi-buthala-375859432?utm_source=share_via&utm_content=profile&utm_medium=member_android';
 const GITHUB_URL = 'https://github.com/vamsibuthala/BusOra';
 
-export function Footer({ onSelectRole }: FooterProps) {
+export function Footer({ onSelectRole, onOpenInfo }: FooterProps) {
   return (
     <footer className="mt-8 border-t border-navy-800 bg-navy-950 text-slate-300">
       <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
@@ -129,26 +142,48 @@ export function Footer({ onSelectRole }: FooterProps) {
             </ul>
           </div>
 
-          {/* Platform Stack */}
+          {/* About & Legal */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-white">
-              Platform Architecture
+              App &amp; Legal
             </h4>
-            <p className="mt-4 text-xs leading-relaxed text-slate-400">
-              Engineered as a mobile-first installable PWA with automatic GPS route learning,
-              PostgreSQL Row Level Security, and low-latency Realtime telemetry.
-            </p>
-            <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-sky-400/20 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300">
-              <Code2 className="h-3.5 w-3.5" />
-              React · TypeScript · Supabase · Leaflet
-            </div>
+            <ul className="mt-4 space-y-2.5 text-xs">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenInfo('about')}
+                  className="inline-flex items-center gap-2 text-slate-300 transition hover:text-sky-400"
+                >
+                  <Info className="h-3.5 w-3.5 text-sky-400" />
+                  About App
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenInfo('terms')}
+                  className="inline-flex items-center gap-2 text-slate-300 transition hover:text-sky-400"
+                >
+                  <FileText className="h-3.5 w-3.5 text-amber-400" />
+                  Terms &amp; Conditions
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenInfo('privacy')}
+                  className="inline-flex items-center gap-2 text-slate-300 transition hover:text-sky-400"
+                >
+                  <Lock className="h-3.5 w-3.5 text-emerald-400" />
+                  Privacy Policy
+                </button>
+              </li>
+            </ul>
           </div>
         </div>
 
         <div className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-navy-800/80 pt-6 text-center text-xs text-slate-500 sm:flex-row">
-          <p>
-            &copy; {new Date().getFullYear()} BUSORA. All rights reserved.
-          </p>
+          <p>&copy; {new Date().getFullYear()} BUSORA. All rights reserved.</p>
           <p>
             Designed &amp; developed by <strong className="text-slate-300">Vamsi Buthala</strong>
           </p>

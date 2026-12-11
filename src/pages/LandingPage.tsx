@@ -1,13 +1,15 @@
 import { ArrowRight, Bus, Compass, GraduationCap, MapPin, Navigation, ShieldCheck } from 'lucide-react';
 import { Footer } from '../components/Footer';
 import { PwaInstallBanner } from '../components/PwaInstallBanner';
+import type { InfoSection } from './InfoPage';
 import type { UserRole } from '../types/database';
 
 interface LandingPageProps {
   onSelectRole: (role: UserRole) => void;
+  onOpenInfo: (section: InfoSection) => void;
 }
 
-export function LandingPage({ onSelectRole }: LandingPageProps) {
+export function LandingPage({ onSelectRole, onOpenInfo }: LandingPageProps) {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800">
       {/* Hero */}
@@ -189,7 +191,7 @@ export function LandingPage({ onSelectRole }: LandingPageProps) {
       </section>
 
       <div className="mt-auto">
-        <Footer onSelectRole={onSelectRole} />
+        <Footer onSelectRole={onSelectRole} onOpenInfo={onOpenInfo} />
       </div>
     </div>
   );
