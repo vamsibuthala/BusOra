@@ -8,8 +8,10 @@ import {
   Compass,
   Gauge,
   Navigation,
+  Pause,
   Play,
   Radio,
+  ShieldCheck,
   Square,
 } from 'lucide-react';
 import { GpsPermissionModal } from '../../components/GpsPermissionModal';
@@ -17,6 +19,15 @@ import { LeafletMap } from '../../components/LeafletMap';
 import { PwaInstallBanner } from '../../components/PwaInstallBanner';
 import { useAuth } from '../../context/AuthContext';
 import { AppShell, type NavItem } from '../../layouts/AppShell';
+import {
+  clearOfflinePoints,
+  enqueueOfflinePoint,
+  isNativeBackgroundGpsAvailable,
+  readOfflinePoints,
+  startNativeBackgroundWatcher,
+  stopNativeBackgroundWatcher,
+  type GpsReading,
+} from '../../services/backgroundLocation';
 import {
   fetchActiveTripForBus,
   fetchLiveLocationsForTrip,
@@ -44,17 +55,21 @@ export function DriverDashboard() {
   const [currentSpeed, setCurrentSpeed] = useState(0);
   const [maxSpeed, setMaxSpeed] = useState(0);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
-  const [gpsStatus, setGpsStatus] = useState<'standby' | 'requesting' | 'tracking' | 'error'>('standby');
+  const [gpsStatus, setGpsStatus] = useState<'standby' | 'requesting' | 'tracking' | 'paused' | 'error'>('standby');
+  const [gpsManualPaused, setGpsManualPaused] = useState(false);
   const [showPermissionModal, setShowPermissionModal] = useState(false);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   const watchIdRef = useRef<number | null>(null);
+  const nativeWatcherIdRef = useRef<string | null>(null);
+  const heartbeatRef = useRef<number | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const lastSavedRef = useRef<{ lat: number; lng: number; timeMs: number } | null>(null);
   const recordedPointsRef = useRef<GpsCoordinate[]>([]);
+  const isNativeGps = isNativeBackgroundGpsAvailable();
 
   const loadDriverWorkspace = useCallback(async () => {
     const bus = await fetchMyBusOverview();
@@ -101,88 +116,166 @@ export function DriverDashboard() {
     };
   }, [overview?.bus_id]);
 
-  // Clean up GPS watcher and Wake Lock on unmount
-  useEffect(() => {
-    return () => {
-      if (watchIdRef.current !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-      }
-      wakeLockRef.current?.release().catch(() => undefined);
-    };
+  const stopAllGpsTrackers = useCallback(async () => {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    if (heartbeatRef.current !== null) {
+      window.clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
+    }
+    if (nativeWatcherIdRef.current) {
+      await stopNativeBackgroundWatcher(nativeWatcherIdRef.current);
+      nativeWatcherIdRef.current = null;
+    }
+    await wakeLockRef.current?.release().catch(() => undefined);
+    wakeLockRef.current = null;
+    setWakeLockActive(false);
   }, []);
 
-  const acquireWakeLock = async () => {
+  // Clean up GPS watchers and Wake Lock on unmount
+  useEffect(() => {
+    return () => {
+      stopAllGpsTrackers();
+    };
+  }, [stopAllGpsTrackers]);
+
+  const acquireWakeLock = useCallback(async () => {
     try {
       const nav = navigator as Navigator & {
         wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
       };
-      if (nav.wakeLock) {
+      if (nav.wakeLock && document.visibilityState === 'visible') {
         wakeLockRef.current = await nav.wakeLock.request('screen');
         setWakeLockActive(true);
       }
     } catch {
       setWakeLockActive(false);
     }
-  };
+  }, []);
+
+  const flushOfflineQueue = useCallback(async (tripId: string, busId: string) => {
+    const queued = readOfflinePoints(tripId);
+    if (queued.length === 0) return;
+    try {
+      for (const pt of queued) {
+        await pushDriverLocation({
+          busId,
+          tripId,
+          latitude: pt.lat,
+          longitude: pt.lng,
+          speed: pt.speed ?? 0,
+          accuracy: pt.accuracy ?? 15,
+          channel: channelRef.current,
+        });
+      }
+      clearOfflinePoints(tripId);
+    } catch {
+      // Keep remaining points queued until network stabilizes
+    }
+  }, []);
+
+  const processIncomingReading = useCallback(
+    async (tripId: string, busId: string, reading: GpsReading) => {
+      const { latitude, longitude, accuracy, speedMps, timestampMs } = reading;
+      const timestamp = new Date(timestampMs || Date.now()).toISOString();
+      setGpsAccuracy(Math.round(accuracy));
+
+      if (accuracy > 75) return;
+
+      const prevPoint =
+        recordedPointsRef.current[recordedPointsRef.current.length - 1] ?? null;
+      const speedKmh = computeSpeedKmh(
+        prevPoint,
+        { lat: latitude, lng: longitude, timestamp },
+        speedMps
+      );
+
+      setCurrentSpeed(speedKmh);
+      setMaxSpeed((prev) => Math.max(prev, speedKmh));
+
+      const nowMs = Date.now();
+      const lastSaved = lastSavedRef.current;
+      const movedM = lastSaved
+        ? haversineDistanceMeters(lastSaved, { lat: latitude, lng: longitude })
+        : Infinity;
+
+      if (!lastSaved || nowMs - lastSaved.timeMs >= 4000 || movedM >= 12) {
+        lastSavedRef.current = { lat: latitude, lng: longitude, timeMs: nowMs };
+        const newPt: GpsCoordinate = {
+          lat: latitude,
+          lng: longitude,
+          speed: speedKmh,
+          accuracy,
+          timestamp,
+        };
+        recordedPointsRef.current = [...recordedPointsRef.current, newPt];
+        setRecordedPoints(recordedPointsRef.current);
+
+        try {
+          await pushDriverLocation({
+            busId,
+            tripId,
+            latitude,
+            longitude,
+            speed: speedKmh,
+            accuracy,
+            channel: channelRef.current,
+          });
+          await flushOfflineQueue(tripId, busId);
+        } catch {
+          enqueueOfflinePoint(tripId, newPt);
+        }
+      }
+    },
+    [flushOfflineQueue]
+  );
 
   const startWatchingGps = useCallback(
-    (tripId: string, busId: string) => {
+    async (tripId: string, busId: string, busNumber?: string) => {
+      await stopAllGpsTrackers();
+      setGpsManualPaused(false);
+      setGpsStatus('tracking');
+
+      if (isNativeBackgroundGpsAvailable()) {
+        try {
+          const watcherId = await startNativeBackgroundWatcher(
+            busNumber || 'Bus',
+            (reading) => {
+              processIncomingReading(tripId, busId, reading);
+            },
+            (msg) => {
+              setGpsStatus('error');
+              setBannerMsg({ type: 'error', text: msg });
+            }
+          );
+          if (watcherId) {
+            nativeWatcherIdRef.current = watcherId;
+            return;
+          }
+        } catch {
+          // Fall back to web geolocation below
+        }
+      }
+
       if (!navigator.geolocation) {
         setGpsStatus('error');
         setBannerMsg({ type: 'error', text: 'Geolocation is not supported by this browser.' });
         return;
       }
 
-      setGpsStatus('tracking');
+      await acquireWakeLock();
+
       watchIdRef.current = navigator.geolocation.watchPosition(
-        async (pos) => {
-          const { latitude, longitude, accuracy, speed } = pos.coords;
-          const timestamp = new Date(pos.timestamp || Date.now()).toISOString();
-          setGpsAccuracy(Math.round(accuracy));
-
-          // Filter out wildly inaccurate readings (>75m)
-          if (accuracy > 75) return;
-
-          const prevPoint =
-            recordedPointsRef.current[recordedPointsRef.current.length - 1] ?? null;
-          const speedKmh = computeSpeedKmh(prevPoint, { lat: latitude, lng: longitude, timestamp }, speed);
-
-          setCurrentSpeed(speedKmh);
-          setMaxSpeed((prev) => Math.max(prev, speedKmh));
-
-          const nowMs = Date.now();
-          const lastSaved = lastSavedRef.current;
-          const movedM = lastSaved
-            ? haversineDistanceMeters(lastSaved, { lat: latitude, lng: longitude })
-            : Infinity;
-
-          // Throttle writes: save every >= 4s or >= 12m movement
-          if (!lastSaved || nowMs - lastSaved.timeMs >= 4000 || movedM >= 12) {
-            lastSavedRef.current = { lat: latitude, lng: longitude, timeMs: nowMs };
-            const newPt: GpsCoordinate = {
-              lat: latitude,
-              lng: longitude,
-              speed: speedKmh,
-              accuracy,
-              timestamp,
-            };
-            recordedPointsRef.current = [...recordedPointsRef.current, newPt];
-            setRecordedPoints(recordedPointsRef.current);
-
-            try {
-              await pushDriverLocation({
-                busId,
-                tripId,
-                latitude,
-                longitude,
-                speed: speedKmh,
-                accuracy,
-                channel: channelRef.current,
-              });
-            } catch (err) {
-              console.warn('GPS upload deferred:', err);
-            }
-          }
+        (pos) => {
+          processIncomingReading(tripId, busId, {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            speedMps: pos.coords.speed,
+            timestampMs: pos.timestamp || Date.now(),
+          });
         },
         (err) => {
           setGpsStatus('error');
@@ -197,17 +290,68 @@ export function DriverDashboard() {
           timeout: 15000,
         }
       );
+
+      // Heartbeat poll while visible so stalled browser watchers recover automatically
+      heartbeatRef.current = window.setInterval(() => {
+        if (document.visibilityState === 'visible' && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              processIncomingReading(tripId, busId, {
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude,
+                accuracy: pos.coords.accuracy,
+                speedMps: pos.coords.speed,
+                timestampMs: pos.timestamp || Date.now(),
+              });
+            },
+            () => undefined,
+            { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+          );
+        }
+      }, 7000);
     },
-    []
+    [acquireWakeLock, processIncomingReading, stopAllGpsTrackers]
   );
 
   // Resume watching if an active trip was already running when page loaded
   useEffect(() => {
-    if (activeTrip && overview?.bus_id && watchIdRef.current === null) {
-      startWatchingGps(activeTrip.id, overview.bus_id);
-      acquireWakeLock();
+    if (
+      activeTrip &&
+      overview?.bus_id &&
+      !gpsManualPaused &&
+      watchIdRef.current === null &&
+      nativeWatcherIdRef.current === null
+    ) {
+      startWatchingGps(activeTrip.id, overview.bus_id, overview.bus_number);
     }
-  }, [activeTrip, overview?.bus_id, startWatchingGps]);
+  }, [activeTrip, overview?.bus_id, overview?.bus_number, gpsManualPaused, startWatchingGps]);
+
+  // Auto-reacquire Wake Lock and flush offline GPS points when tab becomes visible again
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && activeTrip && !gpsManualPaused && overview) {
+        acquireWakeLock();
+        flushOfflineQueue(activeTrip.id, overview.bus_id);
+        if (!isNativeBackgroundGpsAvailable() && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              processIncomingReading(activeTrip.id, overview.bus_id, {
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude,
+                accuracy: pos.coords.accuracy,
+                speedMps: pos.coords.speed,
+                timestampMs: pos.timestamp || Date.now(),
+              });
+            },
+            () => undefined,
+            { enableHighAccuracy: true, timeout: 10000 }
+          );
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [activeTrip, gpsManualPaused, overview, acquireWakeLock, flushOfflineQueue, processIncomingReading]);
 
   const handleConfirmStartTrip = async () => {
     setShowPermissionModal(false);
@@ -251,8 +395,7 @@ export function DriverDashboard() {
           setGpsAccuracy(Math.round(accuracy));
           setActiveTrip(trip);
 
-          await acquireWakeLock();
-          startWatchingGps(trip.id, overview.bus_id);
+          await startWatchingGps(trip.id, overview.bus_id, overview.bus_number);
           setBannerMsg({
             type: 'success',
             text: 'Trip started! Live GPS tracking and automatic route recording are active.',
@@ -279,20 +422,40 @@ export function DriverDashboard() {
     );
   };
 
+  const handleToggleManualGps = async () => {
+    if (!activeTrip || !overview) return;
+    if (!gpsManualPaused) {
+      await stopAllGpsTrackers();
+      setGpsManualPaused(true);
+      setGpsStatus('paused');
+      setCurrentSpeed(0);
+      setBannerMsg({
+        type: 'info',
+        text: 'GPS turned off manually. Tap Resume GPS anytime, or END TRIP to finish.',
+      });
+    } else {
+      setBannerMsg({ type: 'info', text: 'Resuming live GPS tracking...' });
+      await startWatchingGps(activeTrip.id, overview.bus_id, overview.bus_number);
+    }
+  };
+
   const handleEndTrip = async () => {
     if (!activeTrip) return;
     setBusy(true);
     setBannerMsg(null);
 
-    if (watchIdRef.current !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
-    await wakeLockRef.current?.release().catch(() => undefined);
-    setWakeLockActive(false);
+    await stopAllGpsTrackers();
+    setGpsManualPaused(false);
 
     try {
-      const result = await finalizeDriverTrip(activeTrip.id, recordedPointsRef.current);
+      const offlineExtra = readOfflinePoints(activeTrip.id);
+      const mergedPoints =
+        offlineExtra.length > 0
+          ? [...recordedPointsRef.current, ...offlineExtra]
+          : recordedPointsRef.current;
+
+      const result = await finalizeDriverTrip(activeTrip.id, mergedPoints);
+      clearOfflinePoints(activeTrip.id);
       setActiveTrip(null);
       setGpsStatus('standby');
       setCurrentSpeed(0);
@@ -402,14 +565,16 @@ export function DriverDashboard() {
                     <span className="font-semibold text-sky-300">
                       {gpsStatus === 'tracking'
                         ? `Active (±${gpsAccuracy ?? '--'}m)`
+                        : gpsStatus === 'paused'
+                        ? 'PAUSED (Manual)'
                         : gpsStatus.toUpperCase()}
                     </span>
                     {wakeLockActive && ' · Screen Awake'}
                   </p>
                 </div>
 
-                {/* Primary Start / End Trip Action */}
-                <div className="w-full sm:w-auto">
+                {/* Primary Start / Manual GPS Toggle / End Trip Action */}
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                   {!activeTrip ? (
                     <button
                       type="button"
@@ -421,15 +586,39 @@ export function DriverDashboard() {
                       START TRIP
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleEndTrip}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-red-500 px-6 py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:bg-red-400 active:scale-[0.98] sm:w-auto"
-                    >
-                      <Square className="h-4 w-4 fill-current" />
-                      {busy ? 'FINALIZING ROUTE...' : 'END TRIP'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleToggleManualGps}
+                        className={`inline-flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-xs font-extrabold shadow-lg transition active:scale-[0.98] sm:w-auto ${
+                          gpsManualPaused
+                            ? 'bg-sky-500 text-white hover:bg-sky-400'
+                            : 'bg-amber-400 text-navy-950 hover:bg-amber-300'
+                        }`}
+                      >
+                        {gpsManualPaused ? (
+                          <>
+                            <Play className="h-4 w-4 fill-current" />
+                            RESUME GPS
+                          </>
+                        ) : (
+                          <>
+                            <Pause className="h-4 w-4 fill-current" />
+                            TURN OFF GPS
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleEndTrip}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-red-500 px-6 py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:bg-red-400 active:scale-[0.98] sm:w-auto"
+                      >
+                        <Square className="h-4 w-4 fill-current" />
+                        {busy ? 'FINALIZING ROUTE...' : 'END TRIP'}
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -516,14 +705,28 @@ export function DriverDashboard() {
                   />
                 </div>
 
-                <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                  <p>
-                    <strong>Mobile Background Note:</strong> Browser PWAs cannot guarantee
-                    continuous GPS when the screen is locked or browser is suspended. Keep this
-                    screen open while driving until you tap <strong>END TRIP</strong>.
-                  </p>
-                </div>
+                {isNativeGps ? (
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <p>
+                      <strong>Background GPS Active:</strong> Native Android background location
+                      keeps GPS running even when the screen is locked or minimized, and stops
+                      automatically on <strong>END TRIP</strong> or <strong>TURN OFF GPS</strong>.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-sky-200 bg-sky-50 p-3.5 text-xs text-navy-900">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+                    <p>
+                      <strong>GPS Control &amp; Browser Rule:</strong> GPS turns off automatically
+                      when you tap <strong>END TRIP</strong>, or manually via{' '}
+                      <strong>TURN OFF GPS</strong>. Screen Wake Lock keeps your display awake while
+                      open; note that mobile web browsers restrict GPS if you manually lock the
+                      phone or minimize the browser (for locked-screen tracking, package the Android
+                      app using the included Capacitor background service).
+                    </p>
+                  </div>
+                )}
               </>
             )}
 

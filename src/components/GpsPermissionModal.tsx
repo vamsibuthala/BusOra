@@ -1,4 +1,5 @@
-import { MapPin, ShieldAlert, X } from 'lucide-react';
+import { MapPin, ShieldCheck, Smartphone, X } from 'lucide-react';
+import { isNativeBackgroundGpsAvailable } from '../services/backgroundLocation';
 
 interface GpsPermissionModalProps {
   isOpen: boolean;
@@ -8,6 +9,8 @@ interface GpsPermissionModalProps {
 
 export function GpsPermissionModal({ isOpen, onCancel, onConfirm }: GpsPermissionModalProps) {
   if (!isOpen) return null;
+
+  const isNative = isNativeBackgroundGpsAvailable();
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy-950/70 p-0 backdrop-blur-sm sm:items-center sm:p-4">
@@ -33,20 +36,33 @@ export function GpsPermissionModal({ isOpen, onCancel, onConfirm }: GpsPermissio
 
         <div className="mt-4 space-y-3 text-sm text-slate-600">
           <p>
-            BUSORA needs high-accuracy GPS location access while your trip is active so it can:
+            BUSORA uses high-accuracy GPS while your trip is active so it can:
           </p>
           <ul className="space-y-1.5 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-            <li>1. Share live bus location, speed, and ETA with assigned students.</li>
-            <li>2. Automatically record and learn this trip&apos;s route path when you end the trip.</li>
+            <li>1. Stream live bus location, speed, and ETA to assigned students.</li>
+            <li>2. Automatically record the route and turn GPS off when you tap END TRIP.</li>
+            <li>3. Let you pause or turn off GPS manually anytime during the trip.</li>
           </ul>
-          <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-            <p>
-              <strong>Browser PWA Limitation:</strong> Mobile browsers may pause GPS if the screen
-              is locked or the browser is minimized. Keep BUSORA open on your dashboard while
-              driving (Screen Wake Lock will be requested automatically).
-            </p>
-          </div>
+
+          {isNative ? (
+            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <p>
+                <strong>Background Service Ready:</strong> Native background GPS stays active even
+                if you lock the screen or minimize the app, until you pause GPS or end the trip.
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-navy-900">
+              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+              <p>
+                <strong>Screen Wake Lock Enabled:</strong> BUSORA automatically keeps your screen
+                awake during the trip. Note: web browsers restrict GPS if you manually lock the
+                phone or minimize the browser; keep the app open on your dashboard (or use the
+                Android APK for locked-screen background tracking).
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
