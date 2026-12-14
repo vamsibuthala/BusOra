@@ -131,7 +131,7 @@ export function AuthPage({ initialRole, onBack }: AuthPageProps) {
                       type="text"
                       value={busNumber}
                       onChange={(e) => setBusNumber(e.target.value)}
-                      placeholder="e.g. BUS-01"
+                      placeholder="Enter bus number"
                       autoComplete="off"
                       className="input-field pl-10 uppercase"
                       required
@@ -148,7 +148,7 @@ export function AuthPage({ initialRole, onBack }: AuthPageProps) {
                       type="text"
                       value={rollNumber}
                       onChange={(e) => setRollNumber(e.target.value)}
-                      placeholder="e.g. 23A91A0501"
+                      placeholder="Enter roll number"
                       autoComplete="off"
                       className="input-field pl-10 uppercase"
                       required
@@ -172,7 +172,8 @@ export function AuthPage({ initialRole, onBack }: AuthPageProps) {
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder={role === 'admin' ? 'admin@busora.app' : 'driver@busora.app'}
+                      placeholder="Enter email"
+                      autoComplete="off"
                       className="input-field pl-10"
                       required
                     />

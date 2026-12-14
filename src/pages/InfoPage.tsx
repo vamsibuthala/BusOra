@@ -84,8 +84,8 @@ export function InfoPage({
             </div>
 
             <p className="text-sm leading-relaxed text-slate-600">
-              <strong>BUSORA</strong> is a mobile-first college transit platform built around one
-              core principle: <strong>Routes are not configured. Routes are learned.</strong>{' '}
+              <strong>BUSORA</strong> is a mobile-first college transit platform built around a
+              simple promise: <strong>Every mile tracked live. Every campus arrival on time.</strong>{' '}
               Instead of requiring administrators to manually draw stops and polylines, BUSORA
               learns campus bus routes directly from real journeys recorded by drivers.
             </p>

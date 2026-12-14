@@ -47,8 +47,8 @@ export function LandingPage({ onSelectRole, onOpenInfo }: LandingPageProps) {
                 Zero-Config Automatic Route Learning
               </span>
               <h2 className="mt-4 font-display text-3xl font-bold leading-tight sm:text-5xl">
-                Routes are not configured.{' '}
-                <span className="text-sky-400">Routes are learned.</span>
+                Every mile tracked live.{' '}
+                <span className="text-sky-400">Every campus arrival on time.</span>
               </h2>
               <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
                 BUSORA records live driver GPS journeys, filters signal noise, recognizes repeat

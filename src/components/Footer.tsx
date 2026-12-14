@@ -45,8 +45,8 @@ export function Footer({ onSelectRole, onOpenInfo }: FooterProps) {
               </div>
             </div>
             <p className="text-xs leading-relaxed text-slate-400">
-              Routes are not configured. Routes are learned. Real-time GPS tracking, automatic
-              directional route recognition, and live ETA updates for campus fleets.
+              Every mile tracked live. Every campus arrival on time. Real-time GPS tracking,
+              automatic directional route recognition, and live ETA updates for campus fleets.
             </p>
           </div>
 
