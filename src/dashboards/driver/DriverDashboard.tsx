@@ -6,6 +6,7 @@ import {
   Bus as BusIcon,
   CheckCircle2,
   Compass,
+  Download,
   Gauge,
   Navigation,
   Pause,
@@ -715,16 +716,26 @@ export function DriverDashboard() {
                     </p>
                   </div>
                 ) : (
-                  <div className="flex items-start gap-2.5 rounded-2xl border border-sky-200 bg-sky-50 p-3.5 text-xs text-navy-900">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
-                    <p>
-                      <strong>GPS Control &amp; Browser Rule:</strong> GPS turns off automatically
-                      when you tap <strong>END TRIP</strong>, or manually via{' '}
-                      <strong>TURN OFF GPS</strong>. Screen Wake Lock keeps your display awake while
-                      open; note that mobile web browsers restrict GPS if you manually lock the
-                      phone or minimize the browser (for locked-screen tracking, package the Android
-                      app using the included Capacitor background service).
-                    </p>
+                  <div className="flex flex-col justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-xs text-navy-900 sm:flex-row sm:items-center">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+                      <p>
+                        <strong>Background GPS Notice:</strong> In a browser tab, mobile OSes pause
+                        GPS if the screen is locked or minimized. Install the{' '}
+                        <strong>BUSORA Android Driver APK</strong> for continuous locked-screen &amp;
+                        minimized background tracking until you tap <strong>END TRIP</strong> or{' '}
+                        <strong>TURN OFF GPS</strong>.
+                      </p>
+                    </div>
+                    <a
+                      href="https://github.com/vamsibuthala/BusOra/releases/latest/download/busora-driver.apk"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-navy-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-navy-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download Android APK
+                    </a>
                   </div>
                 )}
               </>

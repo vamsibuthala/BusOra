@@ -1,36 +1,9 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { BackgroundGeolocationPlugin } from '@capacitor-community/background-geolocation';
 import type { GpsCoordinate } from '../types/database';
 
-interface NativeBackgroundWatcher {
-  addWatcher: (
-    options: {
-      backgroundMessage?: string;
-      backgroundTitle?: string;
-      requestPermissions?: boolean;
-      stale?: boolean;
-      distanceFilter?: number;
-    },
-    callback: (
-      location: {
-        latitude: number;
-        longitude: number;
-        accuracy: number;
-        speed: number | null;
-        time: number | null;
-      } | null,
-      error?: { code?: string; message?: string }
-    ) => void
-  ) => Promise<string>;
-  removeWatcher: (options: { id: string }) => Promise<void>;
-}
-
-interface CapacitorWindow extends Window {
-  Capacitor?: {
-    isNativePlatform?: () => boolean;
-    Plugins?: {
-      BackgroundGeolocation?: NativeBackgroundWatcher;
-    };
-  };
-}
+const BackgroundGeolocation =
+  registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation');
 
 export interface GpsReading {
   latitude: number;
@@ -41,9 +14,7 @@ export interface GpsReading {
 }
 
 export function isNativeBackgroundGpsAvailable(): boolean {
-  if (typeof window === 'undefined') return false;
-  const cap = (window as CapacitorWindow).Capacitor;
-  return Boolean(cap?.isNativePlatform?.() && cap?.Plugins?.BackgroundGeolocation);
+  return Capacitor.isNativePlatform();
 }
 
 const QUEUE_KEY_PREFIX = 'busora_gps_offline_queue_';
@@ -82,16 +53,16 @@ export async function startNativeBackgroundWatcher(
   onFix: (reading: GpsReading) => void,
   onError: (msg: string) => void
 ): Promise<string | null> {
-  const plugin = (window as CapacitorWindow).Capacitor?.Plugins?.BackgroundGeolocation;
-  if (!plugin) return null;
+  if (!Capacitor.isNativePlatform()) return null;
 
-  const watcherId = await plugin.addWatcher(
+  const watcherId = await BackgroundGeolocation.addWatcher(
     {
       backgroundTitle: `BUSORA · ${busNumber} Live Tracking`,
-      backgroundMessage: 'GPS tracking active in background. Tap END TRIP to stop.',
+      backgroundMessage:
+        'GPS tracking stays active even when locked or minimized. Tap END TRIP to stop.',
       requestPermissions: true,
       stale: false,
-      distanceFilter: 10,
+      distanceFilter: 8,
     },
     (loc, err) => {
       if (err) {
@@ -112,8 +83,11 @@ export async function startNativeBackgroundWatcher(
 }
 
 export async function stopNativeBackgroundWatcher(watcherId: string | null): Promise<void> {
-  if (!watcherId) return;
-  const plugin = (window as CapacitorWindow).Capacitor?.Plugins?.BackgroundGeolocation;
-  if (!plugin) return;
-  await plugin.removeWatcher({ id: watcherId }).catch(() => undefined);
+  if (!watcherId || !Capacitor.isNativePlatform()) return;
+  await BackgroundGeolocation.removeWatcher({ id: watcherId }).catch(() => undefined);
+}
+
+export async function openNativeLocationSettings(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  await BackgroundGeolocation.openSettings().catch(() => undefined);
 }

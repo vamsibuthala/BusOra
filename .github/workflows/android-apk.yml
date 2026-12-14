@@ -1,0 +1,78 @@
+name: Build BUSORA Driver Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'android/**'
+      - 'public/**'
+      - 'package.json'
+      - 'capacitor.config.ts'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure public Supabase env for mobile bundle
+        run: |
+          cat << 'EOF' > .env
+          VITE_SUPABASE_URL=${{ vars.VITE_SUPABASE_URL || 'https://phnlytzousvigzdpijzl.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY=${{ vars.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBobmx5dHpvdXN2aWd6ZHBpanpsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4Nzk1NTgsImV4cCI6MjExMjQ1NTU1OH0.g37CkOdbVPKTWCCfL81o4NNfvRb6yF9nfUx1m2y78No' }}
+          EOF
+
+      - name: Build Vite bundle and sync Capacitor Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK artifact
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk busora-driver.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: busora-driver-apk
+          path: busora-driver.apk
+
+      - name: Publish Driver APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: driver-apk-latest
+          name: BUSORA Android Driver App (Background GPS)
+          body: |
+            Native Android Capacitor build of **BUSORA** with Foreground Location Service (`ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`).
+            Install `busora-driver.apk` on the driver's Android phone for continuous GPS tracking even when the screen is locked or the app is minimized.
+          files: busora-driver.apk
+          make_latest: true
