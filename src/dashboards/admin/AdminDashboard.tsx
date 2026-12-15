@@ -832,14 +832,16 @@ export function AdminDashboard() {
                               type="button"
                               onClick={async (e) => {
                                 e.stopPropagation();
-                                if (!window.confirm('Delete this learned route?')) return;
+                                if (!window.confirm(`Delete learned route "${r.route_name}"?`)) return;
                                 await deleteRoute(r.id);
+                                setFeedback({ type: 'ok', text: `Deleted learned route "${r.route_name}".` });
                                 await refreshAll();
                               }}
-                              className="rounded-lg p-1 text-red-500 hover:bg-red-100"
-                              title="Delete incorrect route"
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50"
+                              title="Delete learned route"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3 w-3" />
+                              Delete
                             </button>
                           </div>
                           <p className="mt-1 text-slate-600">

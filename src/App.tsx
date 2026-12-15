@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BusTransitionOverlay } from './components/BusTransitionOverlay';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AdminDashboard } from './dashboards/admin/AdminDashboard';
 import { DriverDashboard } from './dashboards/driver/DriverDashboard';
@@ -22,82 +23,115 @@ function RootRouter() {
   const [infoSection, setInfoSection] = useState<InfoSection | null>(() =>
     typeof window !== 'undefined' ? parseInfoPath(window.location.pathname) : null
   );
+  const [transitionLabel, setTransitionLabel] = useState<string | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const onPopState = () => {
       setInfoSection(parseInfoPath(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    };
+  }, []);
+
+  const runWithBusTransition = useCallback((label: string, action: () => void) => {
+    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    setTransitionLabel(label);
+    transitionTimerRef.current = window.setTimeout(() => {
+      action();
+      window.setTimeout(() => {
+        setTransitionLabel(null);
+      }, 220);
+    }, 320);
   }, []);
 
   const navigateInfo = (section: InfoSection | null) => {
-    setInfoSection(section);
-    setSelectedLoginRole(null);
-    const targetPath = section ? `/${section}` : '/';
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState({}, '', targetPath);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const label = section ? `Opening ${section}...` : 'Returning to Home...';
+    runWithBusTransition(label, () => {
+      setInfoSection(section);
+      setSelectedLoginRole(null);
+      const targetPath = section ? `/${section}` : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  };
+
+  const navigateLoginRole = (role: UserRole | null) => {
+    const label = role ? `Entering ${role} portal...` : 'Returning to Home...';
+    runWithBusTransition(label, () => {
+      setSelectedLoginRole(role);
+    });
+  };
+
+  const handleLogoutWithTransition = () => {
+    runWithBusTransition('Signing out...', () => {
+      logout();
+    });
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-navy-900 text-white">
-        <img src="/logo.png" alt="BUSORA" className="h-14 w-14 animate-pulse rounded-2xl p-1" />
-        <p className="mt-3 text-xs font-semibold tracking-wider text-sky-300">LOADING BUSORA...</p>
-      </div>
-    );
+    return <BusTransitionOverlay visible label="Starting BUSORA..." />;
   }
 
+  let content: JSX.Element;
+
   if (infoSection) {
-    return (
+    content = (
       <InfoPage
         section={infoSection}
         onSelectSection={(sec) => navigateInfo(sec)}
         onSelectRole={(role) => {
-          navigateInfo(null);
-          setSelectedLoginRole(role);
+          runWithBusTransition(`Opening ${role} login...`, () => {
+            setInfoSection(null);
+            window.history.pushState({}, '', '/');
+            setSelectedLoginRole(role);
+          });
         }}
         onBackHome={() => navigateInfo(null)}
       />
     );
-  }
-
-  if (profile) {
-    if (profile.role === 'admin') return <AdminDashboard />;
-    if (profile.role === 'driver') return <DriverDashboard />;
-    if (profile.role === 'student') return <StudentDashboard />;
-  }
-
-  if (error) {
-    return (
+  } else if (profile) {
+    if (profile.role === 'admin') content = <AdminDashboard />;
+    else if (profile.role === 'driver') content = <DriverDashboard />;
+    else content = <StudentDashboard />;
+  } else if (error) {
+    content = (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
         <div className="card max-w-md p-6 text-center">
           <h2 className="text-lg font-bold text-navy-900">Session Notice</h2>
           <p className="mt-2 text-xs text-red-600">{error}</p>
-          <button type="button" onClick={logout} className="btn-primary mt-4 text-xs">
+          <button type="button" onClick={handleLogoutWithTransition} className="btn-primary mt-4 text-xs">
             Return to Sign In
           </button>
         </div>
       </div>
     );
-  }
-
-  if (selectedLoginRole) {
-    return (
+  } else if (selectedLoginRole) {
+    content = (
       <AuthPage
         initialRole={selectedLoginRole}
-        onBack={() => setSelectedLoginRole(null)}
+        onBack={() => navigateLoginRole(null)}
+      />
+    );
+  } else {
+    content = (
+      <LandingPage
+        onSelectRole={(role) => navigateLoginRole(role)}
+        onOpenInfo={(sec) => navigateInfo(sec)}
       />
     );
   }
 
   return (
-    <LandingPage
-      onSelectRole={(role) => setSelectedLoginRole(role)}
-      onOpenInfo={(sec) => navigateInfo(sec)}
-    />
+    <>
+      {content}
+      <BusTransitionOverlay visible={Boolean(transitionLabel)} label={transitionLabel ?? undefined} />
+    </>
   );
 }
 

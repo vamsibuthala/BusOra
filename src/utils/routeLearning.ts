@@ -24,6 +24,8 @@ export interface EtaEstimate {
   etaIso: string;
   progressPercent: number;
   effectiveSpeedKmh: number;
+  targetType: 'student_location' | 'route_destination';
+  arrivingNow: boolean;
   isEstimate: true;
 }
 
@@ -291,16 +293,95 @@ export function matchOrLearnRoute(
 }
 
 /**
- * Estimate remaining distance and ETA along a learned route (or direct fallback).
+ * Estimate remaining distance and ETA using:
+ * 1) Distance between the incoming bus and the student's live location (when available), or
+ * 2) Remaining distance along a learned route to its destination.
  */
 export function calculateBusEta(params: {
   currentLat: number;
   currentLng: number;
   currentSpeedKmh: number;
   route: LearnedRoute | null;
+  studentLocation?: { lat: number; lng: number } | null;
   historicalAvgSpeedKmh?: number | null;
 }): EtaEstimate | null {
-  const { currentLat, currentLng, currentSpeedKmh, route, historicalAvgSpeedKmh } = params;
+  const {
+    currentLat,
+    currentLng,
+    currentSpeedKmh,
+    route,
+    studentLocation,
+    historicalAvgSpeedKmh,
+  } = params;
+
+  const currentPos = { lat: currentLat, lng: currentLng };
+
+  // Determine effective speed in km/h (blend live GPS speed with historical/urban baseline)
+  const fallbackSpeed =
+    historicalAvgSpeedKmh && historicalAvgSpeedKmh > 5 ? historicalAvgSpeedKmh : 25;
+  const effectiveSpeedKmh =
+    currentSpeedKmh >= 3
+      ? historicalAvgSpeedKmh && historicalAvgSpeedKmh > 5
+        ? Number((currentSpeedKmh * 0.7 + historicalAvgSpeedKmh * 0.3).toFixed(1))
+        : Number(currentSpeedKmh.toFixed(1))
+      : Number(fallbackSpeed.toFixed(1));
+
+  // Priority 1: Calculate distance & ETA directly to the student's location
+  if (studentLocation && isValidCoordinate(studentLocation.lat, studentLocation.lng)) {
+    let distanceMeters = haversineDistanceMeters(currentPos, studentLocation);
+    let progressPercent = 0;
+
+    if (route && route.coordinates && route.coordinates.length >= 2) {
+      const coords = route.coordinates;
+      let busIdx = 0;
+      let busDist = Infinity;
+      let stuIdx = 0;
+      let stuDist = Infinity;
+
+      for (let i = 0; i < coords.length; i++) {
+        const db = haversineDistanceMeters(currentPos, coords[i]);
+        if (db < busDist) {
+          busDist = db;
+          busIdx = i;
+        }
+        const ds = haversineDistanceMeters(studentLocation, coords[i]);
+        if (ds < stuDist) {
+          stuDist = ds;
+          stuIdx = i;
+        }
+      }
+
+      // If both bus and student lie near the learned route and student is ahead of bus
+      if (busDist <= 600 && stuDist <= 600 && stuIdx > busIdx) {
+        let routeSegmentMeters = 0;
+        for (let i = busIdx + 1; i <= stuIdx; i++) {
+          routeSegmentMeters += haversineDistanceMeters(coords[i - 1], coords[i]);
+        }
+        distanceMeters = Math.max(routeSegmentMeters, distanceMeters);
+        progressPercent = Math.max(0, Math.min(100, Math.round((busIdx / stuIdx) * 100)));
+      }
+    }
+
+    const remainingDistanceKm = Number((distanceMeters / 1000).toFixed(2));
+    const arrivingNow = distanceMeters <= 150;
+    const estimatedMinutes = arrivingNow
+      ? 1
+      : Math.max(1, Math.round((remainingDistanceKm / Math.max(effectiveSpeedKmh, 1)) * 60));
+    const etaIso = new Date(Date.now() + estimatedMinutes * 60 * 1000).toISOString();
+
+    return {
+      remainingDistanceKm,
+      estimatedMinutes,
+      etaIso,
+      progressPercent,
+      effectiveSpeedKmh,
+      targetType: 'student_location',
+      arrivingNow,
+      isEstimate: true,
+    };
+  }
+
+  // Priority 2: Fallback to remaining distance along the learned route destination
   if (!route || !route.coordinates || route.coordinates.length < 2) {
     return null;
   }
@@ -308,7 +389,6 @@ export function calculateBusEta(params: {
   const coords = route.coordinates;
   let closestIdx = 0;
   let closestDist = Infinity;
-  const currentPos = { lat: currentLat, lng: currentLng };
 
   for (let i = 0; i < coords.length; i++) {
     const d = haversineDistanceMeters(currentPos, coords[i]);
@@ -329,15 +409,10 @@ export function calculateBusEta(params: {
     0,
     Math.min(100, Math.round(((totalMeters - remainingMeters) / totalMeters) * 100))
   );
-
-  // Blend live speed with historical average speed, with safe floor for stationary stops
-  const hist = historicalAvgSpeedKmh && historicalAvgSpeedKmh > 5 ? historicalAvgSpeedKmh : 28;
-  const effectiveSpeedKmh =
-    currentSpeedKmh >= 5
-      ? Number((currentSpeedKmh * 0.65 + hist * 0.35).toFixed(1))
-      : Number(hist.toFixed(1));
-
-  const estimatedMinutes = Math.max(1, Math.round((remainingDistanceKm / effectiveSpeedKmh) * 60));
+  const arrivingNow = remainingMeters <= 150;
+  const estimatedMinutes = arrivingNow
+    ? 1
+    : Math.max(1, Math.round((remainingDistanceKm / Math.max(effectiveSpeedKmh, 1)) * 60));
   const etaIso = new Date(Date.now() + estimatedMinutes * 60 * 1000).toISOString();
 
   return {
@@ -346,6 +421,8 @@ export function calculateBusEta(params: {
     etaIso,
     progressPercent,
     effectiveSpeedKmh,
+    targetType: 'route_destination',
+    arrivingNow,
     isEstimate: true,
   };
 }

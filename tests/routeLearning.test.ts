@@ -128,6 +128,35 @@ describe('Automatic Route Learning Engine', () => {
     expect(eta!.estimatedMinutes).toBeGreaterThanOrEqual(1);
     expect(eta!.progressPercent).toBeGreaterThan(20);
     expect(eta!.progressPercent).toBeLessThan(85);
+    expect(eta!.targetType).toBe('route_destination');
+  });
+
+  it('calculates ETA directly between incoming bus and student location without a learned route', () => {
+    const eta = calculateBusEta({
+      currentLat: 13.45,
+      currentLng: 79.12,
+      currentSpeedKmh: 30,
+      route: null,
+      studentLocation: { lat: 13.495, lng: 79.12 }, // ~5 km north
+    });
+
+    expect(eta).not.toBeNull();
+    expect(eta!.targetType).toBe('student_location');
+    expect(eta!.remainingDistanceKm).toBeGreaterThan(4.5);
+    expect(eta!.remainingDistanceKm).toBeLessThan(5.5);
+    expect(eta!.estimatedMinutes).toBeGreaterThanOrEqual(8);
+    expect(eta!.estimatedMinutes).toBeLessThanOrEqual(12);
+    expect(eta!.arrivingNow).toBe(false);
+
+    const arriving = calculateBusEta({
+      currentLat: 13.45,
+      currentLng: 79.12,
+      currentSpeedKmh: 20,
+      route: null,
+      studentLocation: { lat: 13.4505, lng: 79.12 }, // ~55m away
+    });
+    expect(arriving?.arrivingNow).toBe(true);
+    expect(arriving?.estimatedMinutes).toBe(1);
   });
 
   it('computes realistic Haversine distance and GPS speed in km/h', () => {

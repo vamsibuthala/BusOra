@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Crosshair } from 'lucide-react';
+import { Crosshair, Navigation } from 'lucide-react';
 import type { GpsCoordinate, LearnedRoute } from '../types/database';
 
 interface LeafletMapProps {
   busPosition?: { lat: number; lng: number; speed?: number; label?: string } | null;
+  studentPosition?: { lat: number; lng: number } | null;
   liveTrail?: GpsCoordinate[];
   routes?: LearnedRoute[];
   highlightedRouteId?: string | null;
@@ -16,6 +17,7 @@ const DEFAULT_CENTER: [number, number] = [13.45, 79.12];
 
 export function LeafletMap({
   busPosition,
+  studentPosition,
   liveTrail = [],
   routes = [],
   highlightedRouteId,
@@ -26,7 +28,9 @@ export function LeafletMap({
   const mapRef = useRef<L.Map | null>(null);
   const layersRef = useRef<L.LayerGroup | null>(null);
   const busMarkerRef = useRef<L.Marker | null>(null);
+  const studentMarkerRef = useRef<L.CircleMarker | null>(null);
   const hasFittedRef = useRef(false);
+  const [followBus, setFollowBus] = useState(true);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -42,6 +46,10 @@ export function LeafletMap({
       maxZoom: 19,
     }).addTo(map);
 
+    map.on('dragstart', () => {
+      setFollowBus(false);
+    });
+
     const group = L.layerGroup().addTo(map);
     mapRef.current = map;
     layersRef.current = group;
@@ -51,6 +59,7 @@ export function LeafletMap({
       mapRef.current = null;
       layersRef.current = null;
       busMarkerRef.current = null;
+      studentMarkerRef.current = null;
       hasFittedRef.current = false;
     };
   }, []);
@@ -132,15 +141,46 @@ export function LeafletMap({
     if (busPosition) {
       boundsPoints.push([busPosition.lat, busPosition.lng]);
     }
+    if (studentPosition) {
+      boundsPoints.push([studentPosition.lat, studentPosition.lng]);
+    }
 
     if (!hasFittedRef.current && boundsPoints.length > 0) {
       const bounds = L.latLngBounds(boundsPoints);
       map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
       hasFittedRef.current = true;
     }
-  }, [routes, highlightedRouteId, liveTrail, busPosition]);
+  }, [routes, highlightedRouteId, liveTrail, busPosition, studentPosition]);
 
-  // Update moving bus marker smoothly
+  // Render student position marker when available
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (!studentPosition) {
+      if (studentMarkerRef.current) {
+        studentMarkerRef.current.remove();
+        studentMarkerRef.current = null;
+      }
+      return;
+    }
+
+    if (!studentMarkerRef.current) {
+      studentMarkerRef.current = L.circleMarker([studentPosition.lat, studentPosition.lng], {
+        radius: 8,
+        color: '#ffffff',
+        weight: 3,
+        fillColor: '#10b981',
+        fillOpacity: 1,
+      })
+        .bindTooltip('Your Location', { direction: 'top' })
+        .addTo(map);
+    } else {
+      studentMarkerRef.current.setLatLng([studentPosition.lat, studentPosition.lng]);
+    }
+  }, [studentPosition]);
+
+  // Update moving bus marker smoothly and pan surroundings when Follow Bus is active
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -182,6 +222,9 @@ export function LeafletMap({
     } else {
       busMarkerRef.current.setLatLng([busPosition.lat, busPosition.lng]);
       busMarkerRef.current.setIcon(busIcon);
+      if (isLive && followBus) {
+        map.panTo([busPosition.lat, busPosition.lng], { animate: true, duration: 0.7 });
+      }
     }
 
     const speedText = typeof busPosition.speed === 'number' ? `${busPosition.speed.toFixed(1)} km/h` : '';
@@ -190,13 +233,18 @@ export function LeafletMap({
         speedText ? `<br/>Speed: ${speedText}` : ''
       }</div>`
     );
-  }, [busPosition, isLive]);
+  }, [busPosition, isLive, followBus]);
 
   const handleRecenter = () => {
     const map = mapRef.current;
     if (!map) return;
+    setFollowBus(true);
     if (busPosition) {
       map.flyTo([busPosition.lat, busPosition.lng], 15, { duration: 0.6 });
+      return;
+    }
+    if (studentPosition) {
+      map.flyTo([studentPosition.lat, studentPosition.lng], 15, { duration: 0.6 });
       return;
     }
     const targetRoute = routes.find((r) => r.id === highlightedRouteId) ?? routes[0];
@@ -209,15 +257,31 @@ export function LeafletMap({
   return (
     <div className={`relative w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 ${heightClass}`}>
       <div ref={containerRef} className="h-full w-full" />
-      <button
-        type="button"
-        onClick={handleRecenter}
-        title="Recenter map"
-        className="absolute bottom-3 right-3 z-[400] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs font-semibold text-navy-800 shadow-md backdrop-blur hover:bg-white active:scale-95"
-      >
-        <Crosshair className="h-3.5 w-3.5 text-sky-600" />
-        Center
-      </button>
+      <div className="absolute bottom-3 right-3 z-[400] flex items-center gap-2">
+        {isLive && busPosition && (
+          <button
+            type="button"
+            onClick={() => setFollowBus((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-md backdrop-blur active:scale-95 ${
+              followBus
+                ? 'border-sky-500 bg-navy-800/95 text-white'
+                : 'border-slate-200 bg-white/95 text-navy-800'
+            }`}
+          >
+            <Navigation className="h-3.5 w-3.5 text-sky-400" />
+            {followBus ? 'Following Bus' : 'Follow Bus'}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleRecenter}
+          title="Recenter map"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs font-semibold text-navy-800 shadow-md backdrop-blur hover:bg-white active:scale-95"
+        >
+          <Crosshair className="h-3.5 w-3.5 text-sky-600" />
+          Center
+        </button>
+      </div>
     </div>
   );
 }

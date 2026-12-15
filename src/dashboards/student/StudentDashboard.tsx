@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -6,6 +6,7 @@ import {
   Clock,
   Compass,
   Gauge,
+  LocateFixed,
   MapPin,
   Navigation,
   RefreshCw,
@@ -46,6 +47,9 @@ export function StudentDashboard() {
     speed: number;
     recordedAt: string;
   } | null>(null);
+  const [studentPos, setStudentPos] = useState<{ lat: number; lng: number } | null>(null);
+  const [studentLocStatus, setStudentLocStatus] = useState<'idle' | 'requesting' | 'active' | 'denied'>('idle');
+  const studentWatchRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [nowTick, setNowTick] = useState(Date.now());
 
@@ -94,6 +98,37 @@ export function StudentDashboard() {
     const timer = window.setInterval(() => setNowTick(Date.now()), 5000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const enableStudentLocation = useCallback(() => {
+    if (!navigator.geolocation) {
+      setStudentLocStatus('denied');
+      return;
+    }
+    setStudentLocStatus('requesting');
+    if (studentWatchRef.current !== null) {
+      navigator.geolocation.clearWatch(studentWatchRef.current);
+    }
+    studentWatchRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        setStudentPos({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setStudentLocStatus('active');
+      },
+      () => {
+        setStudentLocStatus('denied');
+      },
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+    );
+  }, []);
+
+  // Automatically request student's location when tracking opens so distance/ETA can compute
+  useEffect(() => {
+    enableStudentLocation();
+    return () => {
+      if (studentWatchRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(studentWatchRef.current);
+      }
+    };
+  }, [enableStudentLocation]);
 
   // Subscribe to bus-specific Realtime channel
   useEffect(() => {
@@ -156,9 +191,10 @@ export function StudentDashboard() {
       currentLng: livePos.lng,
       currentSpeedKmh: livePos.speed,
       route: activeRoute,
+      studentLocation: studentPos,
       historicalAvgSpeedKmh: activeRoute?.avg_speed ?? latestTrip?.average_speed,
     });
-  }, [livePos, tripStatusLabel, activeRoute, latestTrip]);
+  }, [livePos, tripStatusLabel, activeRoute, studentPos, latestTrip]);
 
   const isGpsStale = useMemo(() => {
     if (tripStatusLabel !== 'IN PROGRESS' || !livePos?.recordedAt) return false;
@@ -230,14 +266,32 @@ export function StudentDashboard() {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={loadData}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Refresh
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={enableStudentLocation}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                      studentLocStatus === 'active'
+                        ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/30'
+                        : 'bg-sky-500 text-white hover:bg-sky-400'
+                    }`}
+                  >
+                    <LocateFixed className="h-3.5 w-3.5" />
+                    {studentLocStatus === 'active'
+                      ? 'My Location Active'
+                      : studentLocStatus === 'requesting'
+                      ? 'Locating...'
+                      : 'Use My Location for ETA'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={loadData}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Refresh
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -277,21 +331,37 @@ export function StudentDashboard() {
                   <Clock className="h-4 w-4 text-emerald-500" />
                 </div>
                 <p className="mt-2 font-display text-2xl font-bold text-navy-900">
-                  {eta ? formatDurationMinutes(eta.estimatedMinutes) : '--'}
+                  {eta
+                    ? eta.arrivingNow
+                      ? 'Arriving'
+                      : formatDurationMinutes(eta.estimatedMinutes)
+                    : '--'}
                 </p>
                 <p className="text-[10px] text-slate-400">
-                  {eta ? `~${new Date(eta.etaIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} est.` : 'Awaiting active route'}
+                  {eta
+                    ? `~${new Date(eta.etaIso).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })} · ${
+                        eta.targetType === 'student_location' ? 'To your location' : 'To destination'
+                      }`
+                    : tripStatusLabel === 'IN PROGRESS'
+                    ? 'Tap "Use My Location for ETA"'
+                    : 'Waiting for trip start'}
                 </p>
               </div>
 
               <div className="card p-4">
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Remaining</span>
+                  <span>Distance Away</span>
                   <Navigation className="h-4 w-4 text-navy-700" />
                 </div>
                 <p className="mt-2 font-display text-2xl font-bold text-navy-900">
                   {eta ? `${eta.remainingDistanceKm.toFixed(1)}` : '--'}
                   <span className="ml-1 text-xs font-medium text-slate-500">km</span>
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  {eta ? `At ~${eta.effectiveSpeedKmh} km/h avg` : 'Bus to your location'}
                 </p>
               </div>
 
@@ -326,6 +396,7 @@ export function StudentDashboard() {
                           }
                         : null
                     }
+                    studentPosition={studentPos}
                     liveTrail={trail}
                     routes={routes}
                     highlightedRouteId={activeRoute?.id ?? null}

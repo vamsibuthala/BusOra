@@ -14,6 +14,7 @@ import {
   Radio,
   ShieldCheck,
   Square,
+  Trash2,
 } from 'lucide-react';
 import { GpsPermissionModal } from '../../components/GpsPermissionModal';
 import { LeafletMap } from '../../components/LeafletMap';
@@ -30,6 +31,7 @@ import {
   type GpsReading,
 } from '../../services/backgroundLocation';
 import {
+  deleteRoute,
   fetchActiveTripForBus,
   fetchLiveLocationsForTrip,
   fetchMyBusOverview,
@@ -761,11 +763,42 @@ export function DriverDashboard() {
                           key={r.id}
                           className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-navy-900">{r.route_name}</span>
-                            <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-700">
-                              {r.direction}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-700">
+                                {r.direction}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!window.confirm(`Delete learned route "${r.route_name}"?`)) {
+                                    return;
+                                  }
+                                  try {
+                                    await deleteRoute(r.id);
+                                    setRoutes((prev) => prev.filter((item) => item.id !== r.id));
+                                    setBannerMsg({
+                                      type: 'info',
+                                      text: `Deleted learned route "${r.route_name}".`,
+                                    });
+                                  } catch (err) {
+                                    setBannerMsg({
+                                      type: 'error',
+                                      text:
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Failed to delete route.',
+                                    });
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50"
+                                title="Delete learned route"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                Delete
+                              </button>
+                            </div>
                           </div>
                           <p className="mt-1 text-slate-600">
                             {r.total_distance.toFixed(2)} km &middot; {r.trip_count} trips &middot;
